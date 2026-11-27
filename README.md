@@ -29,7 +29,7 @@ Import directly into your n8n instance (self-hosted or n8n Cloud) — zero hardc
 | :--- | :--- | :--- |
 | **#01 LLM Budget Circuit Breaker** | [`01_llm_budget_circuit_breaker.json`](free-templates/01_llm_budget_circuit_breaker.json) | Estimates token spend per call, enforces daily USD cap, trips circuit breaker with HTTP `429`, and fires instant Slack/Webhook alerts. |
 | **#02 Webhook DLQ & Auto-Retry** | [`02_webhook_dlq_auto_retry.json`](free-templates/02_webhook_dlq_auto_retry.json) | Captures failed n8n executions via `Error Trigger`, stores payloads in Supabase DLQ, and replays them on an exponential backoff schedule. |
-| **#03 Multi-ATS GTM Signal Pipeline** | [`03_multi_ats_gtm_enrichment_pipeline.json`](free-templates/03_multi_ats_gtm_enrichment_pipeline.json) | Automated daily B2B prospecting workflow powered by [**Multi-ATS Hiring & GTM Signals on Apify**](https://apify.com/howardkung/multi-ats-hiring-signals) — extracts Greenhouse/Lever/Ashby/Workable hiring velocity & 60+ tech stack signals at **0 LLM cost**. |
+| **#03 Multi-ATS GTM Signal Pipeline** | [`03_multi_ats_gtm_enrichment_pipeline.json`](free-templates/03_multi_ats_gtm_enrichment_pipeline.json) | Automated daily B2B prospecting workflow powered by [**Multi-ATS Hiring & GTM Signals on Apify**](https://apify.com/howardkung/multi-ats-hiring-signals-api-zero-pii) — extracts Greenhouse/Lever/Ashby/Workable hiring velocity & 60+ tech stack signals at **0 LLM cost**. |
 
 ---
 
@@ -56,11 +56,11 @@ Free n8n static-data counters can race under heavy parallel webhooks and don't i
 
 Supercharge your n8n pipelines with our 5 production-grade, **Zero-PII** signal APIs (with `$0` Zero-Charge Protection when no signals match):
 
-1. [**Multi-ATS Hiring & GTM Signals**](https://apify.com/howardkung/multi-ats-hiring-signals) — Normalize Greenhouse, Lever, Ashby & Workable open roles + 60+ tech-stack tags.
-2. [**Company DNS, Email-Auth & Tech-Stack Signals**](https://apify.com/howardkung/domain-dns-tech-trust-signals) — Detect MX providers, Proofpoint/Mimecast cold-email gateways, DMARC/SPF, and Vanta/Drata Trust Centers.
+1. [**Multi-ATS Hiring & GTM Signals**](https://apify.com/howardkung/multi-ats-hiring-signals-api-zero-pii) — Normalize Greenhouse, Lever, Ashby & Workable open roles + 60+ tech-stack tags.
+2. [**Company DNS, Email-Auth & Tech-Stack Signals**](https://apify.com/howardkung/company-dns-email-auth-tech-stack-signals-zero-pii) — Detect MX providers, Proofpoint/Mimecast cold-email gateways, DMARC/SPF, and Vanta/Drata Trust Centers.
 3. [**US Startup Funding Signals (SEC Form D API)**](https://apify.com/howardkung/sec-form-d-funding-signals) — Real-time newly funded US operating startups directly from SEC EDGAR Form D XML.
-4. [**Shopify & WooCommerce Store & App-Stack Detector**](https://apify.com/howardkung/ecommerce-store-app-intel) — Detect 60+ DTC e-commerce apps/pixels, SKU counts, and pricing tiers without headless browsers.
-5. [**SEC Form 4 Insider Cluster-Buy Radar**](https://apify.com/howardkung/sec-form4-insider-cluster-buys) — Verified Code `'P'` open-market C-suite & Director stock purchases from SEC EDGAR.
+4. [**Shopify & WooCommerce Store & App-Stack Detector**](https://apify.com/howardkung/ecommerce-store-app-intel-api-zero-pii) — Detect 60+ DTC e-commerce apps/pixels, SKU counts, and pricing tiers without headless browsers.
+5. [**SEC Form 4 Insider Cluster-Buy Radar**](https://apify.com/howardkung/sec-form4-insider-cluster-buys-api-zero-pii) — Verified Code `'P'` open-market C-suite & Director stock purchases from SEC EDGAR.
 
 ---
 

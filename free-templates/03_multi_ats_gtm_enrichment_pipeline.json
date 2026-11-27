@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## AgentGuard Free #03: Multi-ATS GTM Signal Pipeline\n\n**Automatically detect high-intent B2B accounts hiring right now (Zero LLM cost for extraction!).**\n\nPowered by **Multi-ATS Hiring & GTM Signals** on Apify:\nhttps://apify.com/howardkung/multi-ats-hiring-signals\n\n- Supports Greenhouse, Lever, Ashby, Workable & automatic `/careers` discovery\n- Detects **60+ B2B SaaS / Cloud / Data tech stack tools** deterministically\n- **Zero-Charge Protection:** Only charged when >= 1 active role is found\n\n**Environment Variables Required:**\n- `APIFY_API_TOKEN` (Get free monthly credits at apify.com)\n- `SLACK_GTM_WEBHOOK_URL` (Slack/CRM webhook for hot leads)\n\n---\n🚀 **Upgrade to AgentGuard Pro Kit ($49 Solo / $89 Agency Unlimited):**\nhttps://howardk1.gumroad.com/l/agentguard-pro-kit",
+        "content": "## AgentGuard Free #03: Multi-ATS GTM Signal Pipeline\n\n**Automatically detect high-intent B2B accounts hiring right now (Zero LLM cost for extraction!).**\n\nPowered by **Multi-ATS Hiring & GTM Signals** on Apify:\nhttps://apify.com/howardkung/multi-ats-hiring-signals-api-zero-pii\n\n- Supports Greenhouse, Lever, Ashby, Workable & automatic `/careers` discovery\n- Detects **60+ B2B SaaS / Cloud / Data tech stack tools** deterministically\n- **Zero-Charge Protection:** Only charged when >= 1 active role is found\n\n**Environment Variables Required:**\n- `APIFY_API_TOKEN` (Get free monthly credits at apify.com)\n- `SLACK_GTM_WEBHOOK_URL` (Slack/CRM webhook for hot leads)\n\n---\n🚀 **Upgrade to AgentGuard Pro Kit ($49 Solo / $89 Agency Unlimited):**\nhttps://howardk1.gumroad.com/l/agentguard-pro-kit",
         "height": 340,
         "width": 460,
         "color": 3
@@ -69,7 +69,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://api.apify.com/v2/acts/howardkung~multi-ats-hiring-signals/run-sync-get-dataset-items?token={{ $env.APIFY_API_TOKEN }}",
+        "url": "=https://api.apify.com/v2/acts/howardkung~multi-ats-hiring-signals-api-zero-pii/run-sync-get-dataset-items?token={{ $env.APIFY_API_TOKEN }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -87,7 +87,7 @@
         }
       },
       "id": "http-apify-actor-03",
-      "name": "Run Apify: howardkung/multi-ats-hiring-signals",
+      "name": "Run Apify: howardkung/multi-ats-hiring-signals-api-zero-pii",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -97,7 +97,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Deterministic B2B High-Intent Scoring Engine (0 LLM cost)\nconst minScore = Number($('Configure Target Account List').first().json.minIntentScore || 60);\nconst records = $input.all().map((i) => i.json).flat();\nconst scored = [];\n\nfor (const rec of records) {\n  if (!rec || !rec.company) continue;\n  const openRoles = Number(rec.openRolesCount || 0);\n  const velocity30d = Number(rec.hiringVelocity30d || 0);\n  const techStack = Array.isArray(rec.detectedTechStack) ? rec.detectedTechStack : [];\n  const signals = rec.buyingSignals && typeof rec.buyingSignals === 'object' ? rec.buyingSignals : {};\n  const activeSignalKeys = Object.entries(signals)\n    .filter(([, val]) => Boolean(val))\n    .map(([k]) => k);\n\n  let intentScore = 0;\n  if (openRoles >= 5) intentScore += 20;\n  if (openRoles >= 20) intentScore += 15;\n  if (velocity30d >= 3) intentScore += 20;\n  if (velocity30d >= 10) intentScore += 15;\n  intentScore += Math.min(20, activeSignalKeys.length * 10);\n  intentScore += Math.min(10, techStack.length * 2);\n  intentScore = Math.min(100, intentScore);\n\n  const outreachAngle = activeSignalKeys.length > 0\n    ? `Triggered by ${activeSignalKeys.join(', ')} (${velocity30d} new roles in 30d).`\n    : `Scaling rapidly with ${openRoles} open roles across ${rec.atsProvider || 'ATS'}.`;\n\n  scored.push({\n    json: {\n      company: rec.company,\n      ats_provider: rec.atsProvider || 'unknown',\n      open_roles_count: openRoles,\n      hiring_velocity_30d: velocity30d,\n      detected_tech_stack: techStack,\n      active_buying_signals: activeSignalKeys,\n      intent_score: intentScore,\n      is_high_intent: intentScore >= minScore,\n      recommended_angle: outreachAngle,\n      source_actor: 'howardkung/multi-ats-hiring-signals'\n    }\n  });\n}\n\nreturn scored;"
+        "jsCode": "// Deterministic B2B High-Intent Scoring Engine (0 LLM cost)\nconst minScore = Number($('Configure Target Account List').first().json.minIntentScore || 60);\nconst records = $input.all().map((i) => i.json).flat();\nconst scored = [];\n\nfor (const rec of records) {\n  if (!rec || !rec.company) continue;\n  const openRoles = Number(rec.openRolesCount || 0);\n  const velocity30d = Number(rec.hiringVelocity30d || 0);\n  const techStack = Array.isArray(rec.detectedTechStack) ? rec.detectedTechStack : [];\n  const signals = rec.buyingSignals && typeof rec.buyingSignals === 'object' ? rec.buyingSignals : {};\n  const activeSignalKeys = Object.entries(signals)\n    .filter(([, val]) => Boolean(val))\n    .map(([k]) => k);\n\n  let intentScore = 0;\n  if (openRoles >= 5) intentScore += 20;\n  if (openRoles >= 20) intentScore += 15;\n  if (velocity30d >= 3) intentScore += 20;\n  if (velocity30d >= 10) intentScore += 15;\n  intentScore += Math.min(20, activeSignalKeys.length * 10);\n  intentScore += Math.min(10, techStack.length * 2);\n  intentScore = Math.min(100, intentScore);\n\n  const outreachAngle = activeSignalKeys.length > 0\n    ? `Triggered by ${activeSignalKeys.join(', ')} (${velocity30d} new roles in 30d).`\n    : `Scaling rapidly with ${openRoles} open roles across ${rec.atsProvider || 'ATS'}.`;\n\n  scored.push({\n    json: {\n      company: rec.company,\n      ats_provider: rec.atsProvider || 'unknown',\n      open_roles_count: openRoles,\n      hiring_velocity_30d: velocity30d,\n      detected_tech_stack: techStack,\n      active_buying_signals: activeSignalKeys,\n      intent_score: intentScore,\n      is_high_intent: intentScore >= minScore,\n      recommended_angle: outreachAngle,\n      source_actor: 'howardkung/multi-ats-hiring-signals-api-zero-pii'\n    }\n  });\n}\n\nreturn scored;"
       },
       "id": "code-score-leads-03",
       "name": "Score High-Intent GTM Accounts",
@@ -155,7 +155,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"text\": \":fire: *High-Intent GTM Account Detected* (`\" + $json.intent_score + \"/100`)\\n• Company: *\" + $json.company + \"* (\" + $json.ats_provider + \")\\n• Open Roles: \" + $json.open_roles_count + \" (30d New: \" + $json.hiring_velocity_30d + \")\\n• Tech Stack: \" + ($json.detected_tech_stack.slice(0, 8).join(', ') || 'N/A') + \"\\n• Buying Signals: \" + ($json.active_buying_signals.join(', ') || 'Hiring Surge') + \"\\n• Outreach Hook: \" + $json.recommended_angle + \"\\n_Powered by apify.com/howardkung/multi-ats-hiring-signals_\"\n}",
+        "jsonBody": "={\n  \"text\": \":fire: *High-Intent GTM Account Detected* (`\" + $json.intent_score + \"/100`)\\n• Company: *\" + $json.company + \"* (\" + $json.ats_provider + \")\\n• Open Roles: \" + $json.open_roles_count + \" (30d New: \" + $json.hiring_velocity_30d + \")\\n• Tech Stack: \" + ($json.detected_tech_stack.slice(0, 8).join(', ') || 'N/A') + \"\\n• Buying Signals: \" + ($json.active_buying_signals.join(', ') || 'Hiring Surge') + \"\\n• Outreach Hook: \" + $json.recommended_angle + \"\\n_Powered by apify.com/howardkung/multi-ats-hiring-signals-api-zero-pii_\"\n}",
         "options": {
           "ignoreResponseCode": true,
           "timeout": 10000
@@ -198,14 +198,14 @@
       "main": [
         [
           {
-            "node": "Run Apify: howardkung/multi-ats-hiring-signals",
+            "node": "Run Apify: howardkung/multi-ats-hiring-signals-api-zero-pii",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run Apify: howardkung/multi-ats-hiring-signals": {
+    "Run Apify: howardkung/multi-ats-hiring-signals-api-zero-pii": {
       "main": [
         [
           {
