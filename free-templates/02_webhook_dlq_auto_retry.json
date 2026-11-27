@@ -1,0 +1,387 @@
+{
+  "name": "AgentGuard Free #02 — Webhook Dead-Letter Queue (DLQ) & Exponential Backoff Retry",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AgentGuard Free #02: Webhook DLQ & Exponential Backoff\n\n**Never lose a client webhook again when OpenAI / HubSpot / Stripe returns 429 or 503.**\n\n**Two-track architecture in one workflow:**\n- **Track A (Capture):** `Error Trigger` catches any failed execution, normalizes the payload, and pushes it to your Supabase `dead_letter_queue` table.\n- **Track B (Replay):** `Schedule Trigger` runs every 5 minutes, calculates exponential backoff (`base * 2^attempt_count` minutes), replays due jobs, and escalates permanently failed jobs after `max_attempts` (default: 5).\n\n**Environment Variables Required:**\n- `SUPABASE_URL` (e.g. `https://xxxx.supabase.co`)\n- `SUPABASE_SERVICE_ROLE_KEY`\n- `SLACK_ALERT_WEBHOOK_URL` (for dead-letter escalation)\n\n---\n🚀 **Upgrade to AgentGuard Pro Kit ($49 Solo / $89 Agency Unlimited):**\nhttps://howardk1.gumroad.com/l/agentguard-pro-kit",
+        "height": 340,
+        "width": 460,
+        "color": 5
+      },
+      "id": "note-overview-02",
+      "name": "DLQ Setup Guide (Read Me)",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger-02",
+      "name": "Error Trigger (Capture Failure)",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        140,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const err = $input.first().json || {};\nconst now = new Date();\nconst nextRetryAt = new Date(now.getTime() + 2 * 60 * 1000).toISOString(); // First retry in 2 mins\n\nreturn [\n  {\n    json: {\n      workflow_id: err.workflow?.id || 'unknown-workflow',\n      workflow_name: err.workflow?.name || 'Unnamed Workflow',\n      execution_id: err.execution?.id || `exec-${Date.now()}`,\n      target_webhook_url: err.execution?.webhookUrl || $env.DLQ_DEFAULT_REPLAY_URL || '',\n      error_message: err.execution?.error?.message || 'Unknown execution error',\n      payload: err.execution?.data || err,\n      attempt_count: 0,\n      max_attempts: 5,\n      status: 'pending',\n      next_retry_at: nextRetryAt\n    }\n  }\n];"
+      },
+      "id": "code-normalize-err-02",
+      "name": "Normalize Failed Execution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/dead_letter_queue",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-insert-dlq-02",
+      "name": "Persist Job to DLQ Table",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-02",
+      "name": "Schedule: Poll DLQ Every 5 Min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        140,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/dead_letter_queue?status=eq.pending&order=next_retry_at.asc&limit=25",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-fetch-dlq-02",
+      "name": "Fetch Pending DLQ Jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compute exponential backoff schedule: 2m, 4m, 8m, 16m, 32m\nconst nowMs = Date.now();\nconst rows = $input.all().map((item) => item.json).flat();\nconst results = [];\n\nfor (const job of rows) {\n  if (!job || !job.id) continue;\n  const dueMs = job.next_retry_at ? new Date(job.next_retry_at).getTime() : 0;\n  if (dueMs > nowMs) continue; // Not due yet\n\n  const nextAttempt = Number(job.attempt_count || 0) + 1;\n  const maxAttempts = Number(job.max_attempts || 5);\n  const exhausted = nextAttempt > maxAttempts;\n  const backoffMinutes = Math.min(120, Math.pow(2, nextAttempt));\n  const nextRetryIso = new Date(nowMs + backoffMinutes * 60 * 1000).toISOString();\n\n  results.push({\n    json: {\n      ...job,\n      next_attempt: nextAttempt,\n      exhausted,\n      next_backoff_minutes: backoffMinutes,\n      computed_next_retry_at: nextRetryIso\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "code-backoff-02",
+      "name": "Compute Exponential Backoff",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-not-exhausted",
+              "leftValue": "={{ $json.exhausted }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-retry-eligible-02",
+      "name": "Retries Remaining?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        920,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.target_webhook_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-AgentGuard-Retry-Attempt",
+              "value": "={{ String($json.next_attempt) }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload || {}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-replay-02",
+      "name": "Replay Target Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/dead_letter_queue?id=eq.{{ $('Compute Exponential Backoff').item.json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"resolved\",\n  \"attempt_count\": {{ $('Compute Exponential Backoff').item.json.next_attempt }},\n  \"resolved_at\": {{ JSON.stringify(new Date().toISOString()) }}\n}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-mark-resolved-02",
+      "name": "Mark DLQ Job Resolved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_ALERT_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/WEBHOOK' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \":skull: *AgentGuard DLQ Exhausted*\\n• Workflow: `\" + $json.workflow_name + \"`\\n• Execution ID: `\" + $json.execution_id + \"`\\n• Attempts: \" + $json.attempt_count + \"/\" + $json.max_attempts + \"\\n• Last Error: \" + $json.error_message\n}",
+        "options": {
+          "ignoreResponseCode": true,
+          "timeout": 10000
+        }
+      },
+      "id": "http-escalate-02",
+      "name": "Escalate Exhausted Job to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        440
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger (Capture Failure)": {
+      "main": [
+        [
+          {
+            "node": "Normalize Failed Execution",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Failed Execution": {
+      "main": [
+        [
+          {
+            "node": "Persist Job to DLQ Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule: Poll DLQ Every 5 Min": {
+      "main": [
+        [
+          {
+            "node": "Fetch Pending DLQ Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Pending DLQ Jobs": {
+      "main": [
+        [
+          {
+            "node": "Compute Exponential Backoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Exponential Backoff": {
+      "main": [
+        [
+          {
+            "node": "Retries Remaining?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retries Remaining?": {
+      "main": [
+        [
+          {
+            "node": "Replay Target Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalate Exhausted Job to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replay Target Webhook": {
+      "main": [
+        [
+          {
+            "node": "Mark DLQ Job Resolved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "agentguard-free-02-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "agentguard-kit-template"
+  },
+  "tags": [
+    {
+      "name": "AgentGuard"
+    },
+    {
+      "name": "Dead Letter Queue"
+    },
+    {
+      "name": "Reliability"
+    }
+  ]
+}

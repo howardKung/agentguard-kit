@@ -1,0 +1,264 @@
+{
+  "name": "AgentGuard Free #01 — LLM Budget Circuit Breaker & Slack Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AgentGuard Free #01: LLM Budget Circuit Breaker\n\n**What this template does:**\n1. Receives incoming AI agent requests via Webhook.\n2. Estimates token cost & checks against a daily USD budget cap.\n3. **ALLOW branch:** Calls your LLM endpoint and returns HTTP 200.\n4. **TRIPPED branch:** Blocks execution immediately, fires a Slack/Webhook alert, and returns HTTP 429 (`BUDGET_EXCEEDED`).\n\n**Environment Variables Required:**\n- `AGENTGUARD_DAILY_LIMIT_USD` (default: `25.00`)\n- `OPENAI_API_KEY` (or your LLM provider key)\n- `SLACK_ALERT_WEBHOOK_URL` (optional Slack/Discord incoming webhook)\n\n**Need Concurrency-Safe Atomic Locking & Multi-Tenant White-Label ROI Dashboard?**\nUpgrade to **AgentGuard Pro Kit** (`consume_budget_atomic()` in Supabase + MCP Guard Proxy + White-Label Client Portal).\n\n---\n🚀 **Upgrade to AgentGuard Pro Kit ($49 Solo / $89 Agency Unlimited):**\nhttps://howardk1.gumroad.com/l/agentguard-pro-kit",
+        "height": 340,
+        "width": 440,
+        "color": 4
+      },
+      "id": "note-overview-01",
+      "name": "Setup Guide (Read Me)",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agentguard-llm-exec",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger-01",
+      "name": "Webhook: Incoming Agent Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        140,
+        120
+      ],
+      "webhookId": "agentguard-llm-exec-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Deterministic cost estimation & static-data daily budget counter\n// For high-concurrency production workloads, replace workflow staticData with AgentGuard Pro Supabase consume_budget_atomic().\nconst staticData = $getWorkflowStaticData('global');\nconst today = new Date().toISOString().slice(0, 10);\n\nif (staticData.date !== today) {\n  staticData.date = today;\n  staticData.spentUsd = 0;\n  staticData.blockedCount = 0;\n}\n\nconst body = $input.first().json.body || $input.first().json || {};\nconst tenantId = String(body.tenant_id || 'default-tenant');\nconst agentName = String(body.agent_name || 'support-agent');\nconst prompt = String(body.prompt || '');\nconst dailyLimitUsd = Number($env.AGENTGUARD_DAILY_LIMIT_USD || body.daily_limit_usd || 25.0);\n\n// Rough token estimation (~4 chars/token) + safety margin for completion tokens\nconst estInputTokens = Math.max(10, Math.ceil(prompt.length / 4));\nconst estOutputTokens = Number(body.max_tokens || 500);\nconst pricePer1kInput = Number(body.price_per_1k_input || 0.0025);\nconst pricePer1kOutput = Number(body.price_per_1k_output || 0.01);\nconst estimatedCostUsd = Number(\n  ((estInputTokens / 1000) * pricePer1kInput + (estOutputTokens / 1000) * pricePer1kOutput).toFixed(6)\n);\n\nconst currentSpentUsd = Number(staticData.spentUsd || 0);\nconst projectedSpentUsd = Number((currentSpentUsd + estimatedCostUsd).toFixed(6));\nconst allowed = projectedSpentUsd <= dailyLimitUsd;\n\nif (allowed) {\n  staticData.spentUsd = projectedSpentUsd;\n} else {\n  staticData.blockedCount = Number(staticData.blockedCount || 0) + 1;\n}\n\nreturn [\n  {\n    json: {\n      tenant_id: tenantId,\n      agent_name: agentName,\n      prompt,\n      date: today,\n      daily_limit_usd: dailyLimitUsd,\n      current_spent_usd: currentSpentUsd,\n      estimated_cost_usd: estimatedCostUsd,\n      projected_spent_usd: projectedSpentUsd,\n      remaining_usd: Math.max(0, Number((dailyLimitUsd - staticData.spentUsd).toFixed(6))),\n      blocked_today: staticData.blockedCount,\n      allowed\n    }\n  }\n];"
+      },
+      "id": "code-budget-eval-01",
+      "name": "Evaluate Daily Budget Cap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-budget-allowed",
+              "leftValue": "={{ $json.allowed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-budget-check-01",
+      "name": "Budget Within Cap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"max_tokens\": 500,\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"You are a helpful, concise enterprise assistant.\" },\n    { \"role\": \"user\", \"content\": {{ JSON.stringify($json.prompt) }} }\n  ]\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-llm-call-01",
+      "name": "Execute LLM Call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"allowed\",\n  \"tenant_id\": {{ JSON.stringify($('Evaluate Daily Budget Cap').item.json.tenant_id) }},\n  \"estimated_cost_usd\": {{ $('Evaluate Daily Budget Cap').item.json.estimated_cost_usd }},\n  \"remaining_usd\": {{ $('Evaluate Daily Budget Cap').item.json.remaining_usd }},\n  \"output\": {{ JSON.stringify($json.choices?.[0]?.message?.content || '') }}\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-allowed-01",
+      "name": "Respond 200 (Allowed)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_ALERT_WEBHOOK_URL || 'https://hooks.slack.com/services/REPLACE/ME/WEBHOOK' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \":rotating_light: *AgentGuard Circuit Breaker TRIPPED*\\n• Tenant: `\" + $json.tenant_id + \"`\\n• Agent: `\" + $json.agent_name + \"`\\n• Spent Today: $\" + $json.current_spent_usd + \" / Cap: $\" + $json.daily_limit_usd + \"\\n• Attempted Cost: $\" + $json.estimated_cost_usd + \"\\n• Total Blocked Today: \" + $json.blocked_today\n}",
+        "options": {
+          "ignoreResponseCode": true,
+          "timeout": 10000
+        }
+      },
+      "id": "http-slack-alert-01",
+      "name": "Send Slack/Webhook Circuit Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status\": \"blocked\",\n  \"code\": \"BUDGET_CIRCUIT_BREAKER_OPEN\",\n  \"tenant_id\": {{ JSON.stringify($('Evaluate Daily Budget Cap').item.json.tenant_id) }},\n  \"daily_limit_usd\": {{ $('Evaluate Daily Budget Cap').item.json.daily_limit_usd }},\n  \"current_spent_usd\": {{ $('Evaluate Daily Budget Cap').item.json.current_spent_usd }},\n  \"message\": \"Daily LLM budget cap exceeded. Execution halted by AgentGuard.\"\n}",
+        "options": {
+          "responseCode": 429
+        }
+      },
+      "id": "respond-blocked-01",
+      "name": "Respond 429 (Circuit Open)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: Incoming Agent Request": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Daily Budget Cap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Daily Budget Cap": {
+      "main": [
+        [
+          {
+            "node": "Budget Within Cap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget Within Cap?": {
+      "main": [
+        [
+          {
+            "node": "Execute LLM Call",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Slack/Webhook Circuit Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute LLM Call": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (Allowed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Slack/Webhook Circuit Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond 429 (Circuit Open)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "agentguard-free-01-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "agentguard-kit-template"
+  },
+  "tags": [
+    {
+      "name": "AgentGuard"
+    },
+    {
+      "name": "AI Safety"
+    },
+    {
+      "name": "Cost Control"
+    }
+  ]
+}
